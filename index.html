@@ -1,82 +1,199 @@
-<!doctype html>
-<html lang="ms">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!DOCTYPE html>
+<html lang="ms"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QCare Aquaria</title>
 <style>
-:root{color-scheme:light dark;--bg:#eef4f8;--card:#fff;--ink:#183047;--muted:#64788a;--blue:#0786bd;--green:#0b9b70;--red:#d94b55;--line:#dce6ed}
-@media(prefers-color-scheme:dark){:root{--bg:#0c1722;--card:#152536;--ink:#e5f0f7;--muted:#a2b3c2;--line:#294052}}
-*{box-sizing:border-box}body{margin:0;padding:22px;background:var(--bg);color:var(--ink);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
-header,main{max-width:1050px;margin:auto}header{text-align:center;padding:14px 0 22px}h1{margin:0;color:var(--blue)}header p{color:var(--muted);margin:6px}
-.pill{display:inline-block;padding:7px 13px;border-radius:30px;background:#d9f0fb;color:#075a80;font-size:13px;font-weight:700}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:19px;box-shadow:0 5px 18px #0000000b;margin-bottom:15px}.wide{grid-column:1/-1}
-h2{font-size:17px;margin:0 0 14px}.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.metric{padding:17px;background:var(--bg);border-radius:13px}.metric small{color:var(--muted)}.value{font-size:30px;font-weight:750;color:var(--blue);margin-top:4px}.muted{color:var(--muted);font-size:12px}
-.actions{display:flex;gap:9px;flex-wrap:wrap}.actions button{flex:1;min-width:100px}button{border:0;border-radius:11px;padding:12px 14px;background:var(--blue);color:white;font-weight:700;cursor:pointer}button.secondary{background:#64788a}button:disabled{opacity:.45;cursor:not-allowed}
-.cam{background:#03070b;border-radius:14px;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#d6e0e8}.cam img{width:100%;height:100%;object-fit:contain}.camnote{text-align:center;padding:20px}.status{padding:10px 12px;background:var(--bg);border-radius:10px;margin:10px 0;color:var(--muted);font-size:13px}
-iframe{width:100%;height:260px;border:0;border-radius:10px;background:var(--bg)}footer{text-align:center;color:var(--muted);font-size:12px;padding:14px}
-@media(max-width:650px){body{padding:13px}.grid{grid-template-columns:1fr}.wide{grid-column:auto}.value{font-size:26px}}
-</style>
-</head>
-<body>
-<header><h1>QCare Aquaria</h1><p>Smart Aquarium Monitoring & Control</p><span class="pill" id="cloudState">Menyambung ke ThingSpeak…</span></header>
-<main class="grid">
-<section class="card wide"><h2>💧 Kualiti Air</h2><div class="metrics">
-<div class="metric"><small>Tahap pH</small><div class="value" id="ph">--</div><small id="phTime">Belum menerima data</small></div>
-<div class="metric"><small>Kekeruhan</small><div class="value" id="turb">--</div><small id="turbTime">Belum menerima data</small></div>
-</div><p class="muted" id="updated">Data dikemas kini apabila ThingSpeak menerima bacaan baharu.</p></section>
-<section class="card"><h2>⚙️ Kawalan Pam & Feeder</h2>
-<div class="status" id="deviceState">Kawalan jauh belum dikonfigurasi. Dashboard ThingSpeak sahaja aktif.</div>
-<div class="actions"><button id="feedBtn" disabled>Beri Makan</button></div>
-<div class="actions" style="margin-top:9px"><button id="autoBtn" class="secondary" disabled>Auto</button><button id="onBtn" disabled>Pam ON</button><button id="offBtn" class="secondary" disabled>Pam OFF</button></div>
-<p class="muted">Kawalan memerlukan endpoint HTTPS yang boleh dicapai dari internet atau sistem arahan awan pada firmware. Jangan letak kata laluan / Write API Key dalam fail frontend awam.</p>
-</section>
-<section class="card"><h2>📹 Kamera Akuarium</h2><div class="cam" id="camBox"><div class="camnote" id="camNote">Masukkan URL stream HTTPS dalam config.js untuk melihat kamera.</div><img id="camera" alt="Siaran kamera" hidden></div><p class="muted" id="camStatus">Kamera belum dikonfigurasi.</p><div class="actions"><button id="camToggle" class="secondary">Mula / Henti Kamera</button></div></section>
-<section class="card"><h2>📈 Graf ThingSpeak</h2><div id="charts"><p class="muted">Graf akan dipaparkan selepas Channel ID ditetapkan.</p></div></section>
-</main><footer>QCare Aquaria · GitHub Pages · ThingSpeak</footer>
+:root{--bg:#f1f5f9;--card:#fff;--box:#f8fafc;--txt:#1e293b;--sub:#64748b;--blue:#0ea5e9;--green:#10b981;--red:#ef4444}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--box:#0f172a;--txt:#e2e8f0;--sub:#94a3b8}}
+*{box-sizing:border-box}
+body{margin:0;padding:16px;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
+h1{color:var(--blue);margin:6px 0}
+.badge{display:inline-block;background:#e0f2fe;color:#0369a1;padding:8px 15px;border-radius:20px;font-size:14px;font-weight:600;margin-bottom:16px}
+.badge.err{background:#fee2e2;color:#b91c1c}
+.card{background:var(--card);border-radius:20px;padding:20px;margin:0 auto 16px;max-width:520px;box-shadow:0 4px 6px rgba(0,0,0,.08)}
+.card h3{margin:0 0 14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.box{background:var(--box);padding:15px;border-radius:15px}
+.val{font-size:24px;font-weight:600;color:var(--blue);margin-top:5px}
+button{width:100%;padding:14px;border:0;border-radius:15px;font-size:16px;font-weight:600;color:#fff;cursor:pointer}
+button:disabled{opacity:.5}
+.feed{background:var(--green);margin-bottom:16px}
+.status{padding:14px;background:var(--box);border-radius:15px;margin-bottom:12px;font-weight:600}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.row button{background:var(--box);color:var(--txt);border:2px solid transparent;padding:12px 4px;font-size:15px}
+.row button.active{border-color:var(--blue);color:var(--blue)}
+.sub{font-size:12px;color:var(--sub);margin-top:8px}
+.cam{position:relative;background:#000;border-radius:15px;overflow:hidden;aspect-ratio:4/3}
+.cam img{width:100%;height:100%;object-fit:contain;display:block}
+.live{position:absolute;top:8px;left:8px;background:rgba(0,0,0,.65);color:#fff;font-size:12px;font-weight:600;padding:4px 10px;border-radius:12px}
+.live i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#94a3b8;margin-right:6px}
+.live.on i{background:var(--red)}
+.off{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:10px;color:#94a3b8;font-size:15px;font-weight:600}
+.cam.stopped .off{display:flex}
+.cambtn{margin-top:12px;background:var(--green)}
+.cambtn.stop{background:var(--red)}
+iframe{width:100%;height:240px;border:0;border-radius:12px;background:var(--box);margin-bottom:10px}
+#conn{color:var(--red);font-size:13px;min-height:18px}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 18px;border-radius:20px;opacity:0;transition:opacity .3s;font-size:14px;pointer-events:none}
+</style></head><body>
+<h1>QCare Aquaria</h1>
+<div class="badge" id="time">Menunggu data ThingSpeak...</div>
+<div id="conn"></div>
+
+<div class="card"><h3>&#128167; Kualiti Air</h3>
+<div class="grid">
+ <div class="box">Tahap pH<div class="val" id="ph">--</div></div>
+ <div class="box">Kekeruhan<div class="val" id="turb">--</div></div>
+</div>
+<div class="sub" id="volt"></div></div>
+
+<div class="card"><h3>&#9881; Kawalan Manual</h3>
+<button class="feed" id="feedbtn" onclick="feed()">&#128031; Beri Makan Sekarang</button>
+<div class="status">Status Pam: <span id="pumpst">--</span></div>
+<div class="row">
+ <button id="m_auto" onclick="pump('auto')">Auto</button>
+ <button id="m_on" onclick="pump('on')">Buka</button>
+ <button id="m_off" onclick="pump('off')">Tutup</button>
+</div>
+<div class="sub">Auto: hidup jika keruh &gt; 50%, mati jika &le; 30%</div>
+<div class="sub" id="ctlnote"></div>
+</div>
+
+<div class="card"><h3>&#128249; Kamera Akuarium</h3>
+<div class="cam">
+ <img id="camimg" alt="Kamera akuarium">
+ <div class="off" id="camoff">Siaran dihentikan</div>
+ <div class="live" id="live"><i></i><span id="camst">Menyambung...</span></div>
+</div>
+<div class="sub">Siaran langsung dari ESP32-CAM</div>
+<button class="cambtn" id="cambtn" onclick="camToggle()">&#9654; Mula Siaran</button>
+</div>
+
+<div class="card"><h3>&#128200; Graf ThingSpeak</h3>
+<div id="charts" class="sub">Graf dipaparkan selepas Channel ID ditetapkan.</div></div>
+
+<div class="sub" id="sys"></div>
+<div id="toast"></div>
+
 <script src="config.js"></script>
 <script>
 const cfg=window.QCARE_CONFIG||{};
 const $=id=>document.getElementById(id);
-const channel=String(cfg.THINGSPEAK_CHANNEL_ID||'').trim();
-const readKey=String(cfg.THINGSPEAK_READ_API_KEY||'').trim();
-const phField=cfg.PH_FIELD||1, turbField=cfg.TURBIDITY_FIELD||2;
-let camOn=false;
-function setCloud(ok,msg){$('cloudState').textContent=msg;$('cloudState').style.background=ok?'#d9f6e9':'#ffe4e6';$('cloudState').style.color=ok?'#08734f':'#a52230'}
+function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;setTimeout(()=>t.style.opacity=0,2500);}
+
+// ---- Tetapan (dari config.js) ----
+const CHANNEL=String(cfg.THINGSPEAK_CHANNEL_ID||'').trim();
+const READ_KEY=String(cfg.THINGSPEAK_READ_API_KEY||'').trim();
+const PH_F=cfg.PH_FIELD||1, TURB_F=cfg.TURBIDITY_FIELD||2;
+const PHV_F=cfg.PH_VOLT_FIELD||0;     // pilihan: field voltan pH (0 = tiada)
+const PUMP_F=cfg.PUMP_FIELD||0;       // pilihan: field status pam 1/0 (0 = tiada)
+const MODE_F=cfg.MODE_FIELD||0;       // pilihan: field mod pam 0=auto 1=on 2=off (0 = tiada)
+const DEVICE_API=String(cfg.DEVICE_API_URL||'').replace(/\/+$/,''); // pilihan: endpoint HTTPS kawalan
+const CAM_URL=String(cfg.CAMERA_STREAM_URL||'').trim();
+const CAM_AUTOSTART=cfg.CAMERA_AUTOSTART!==false; // false = siaran tidak bermula sendiri
+
+// ---- ThingSpeak ----
+function render(d){
+ const ph=d['field'+PH_F], tb=d['field'+TURB_F];
+ $('ph').textContent=ph==null?'--':Number(ph).toFixed(2);
+ $('turb').textContent=tb==null?'--':Math.round(Number(tb))+'%';
+ if(PHV_F&&d['field'+PHV_F]!=null)$('volt').textContent='Voltage sensor pH: '+Number(d['field'+PHV_F]).toFixed(3)+' V';
+ if(PUMP_F&&d['field'+PUMP_F]!=null){
+  const on=Number(d['field'+PUMP_F])===1;
+  $('pumpst').textContent=on?'AKTIF':'REHAT';
+  $('pumpst').style.color=on?'var(--green)':'var(--red)';
+ }
+ if(MODE_F&&d['field'+MODE_F]!=null){
+  const m=['auto','on','off'][Number(d['field'+MODE_F])];
+  ['auto','on','off'].forEach(x=>$('m_'+x).classList.toggle('active',m===x));
+ }
+ const t=d.created_at?new Date(d.created_at):null;
+ $('time').textContent=t?t.toLocaleString('ms-MY'):'Masa tidak tersedia';
+ $('time').classList.remove('err');
+ $('sys').textContent='ThingSpeak Channel '+CHANNEL+'  |  Entry '+(d.entry_id??'--');
+}
+async function refresh(){
+ if(!CHANNEL){$('conn').textContent='Channel ID belum ditetapkan dalam config.js';return;}
+ const u=new URL('https://api.thingspeak.com/channels/'+encodeURIComponent(CHANNEL)+'/feeds/last.json');
+ if(READ_KEY)u.searchParams.set('api_key',READ_KEY);
+ try{
+  const r=await fetch(u,{cache:'no-store'});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  render(await r.json());$('conn').textContent='';
+ }catch(e){
+  $('conn').textContent='Tiada sambungan ke ThingSpeak...';
+  $('time').classList.add('err');
+ }
+}
 function addCharts(){
- if(!channel){return}
+ if(!CHANNEL)return;
  const host=$('charts');host.innerHTML='';
- [phField,turbField].forEach((field,i)=>{
-  const frame=document.createElement('iframe');
-  const title=i===0?'Graf pH':'Graf Kekeruhan';
-  frame.title=title;
-  frame.src='https://thingspeak.com/channels/'+encodeURIComponent(channel)+'/charts/'+encodeURIComponent(field)+'?bgcolor=%23ffffff&color=%230078b8&dynamic=true&results=60&type=line';
-  host.appendChild(frame);
+ [PH_F,TURB_F].forEach(f=>{
+  const fr=document.createElement('iframe');
+  fr.title='Graf field '+f;
+  fr.loading='lazy';
+  fr.src='https://thingspeak.com/channels/'+encodeURIComponent(CHANNEL)+'/charts/'+encodeURIComponent(f)+'?color=%230ea5e9&dynamic=true&results=60&type=line'+(READ_KEY?'&api_key='+encodeURIComponent(READ_KEY):'');
+  host.appendChild(fr);
  });
 }
-async function loadThingSpeak(){
- if(!channel){setCloud(false,'Channel ID belum ditetapkan');return}
- const url=new URL('https://api.thingspeak.com/channels/'+encodeURIComponent(channel)+'/feeds/last.json');
- if(readKey)url.searchParams.set('api_key',readKey);
- try{
-  const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);
-  const d=await r.json();
-  const ph=d['field'+phField], turb=d['field'+turbField];
-  $('ph').textContent=ph==null?'--':Number(ph).toFixed(2);
-  $('turb').textContent=turb==null?'--':(Number(turb).toFixed(0)+'%');
-  $('phTime').textContent=ph==null?'Tiada bacaan':'Bacaan ThingSpeak';
-  $('turbTime').textContent=turb==null?'Tiada bacaan':'Bacaan ThingSpeak';
-  $('updated').textContent='Kemas kini terakhir: '+(d.created_at?new Date(d.created_at).toLocaleString():'masa tidak tersedia')+' · Entry '+(d.entry_id??'--');
-  setCloud(true,'ThingSpeak disambungkan');
- }catch(e){setCloud(false,'Gagal membaca ThingSpeak');$('updated').textContent='Semak Channel ID, Read API Key dan tetapan channel. '+e.message}
+refresh();setInterval(refresh,20000); // ThingSpeak: had kemas kini ~15 saat
+addCharts();
+
+// ---- Kawalan (perlu endpoint HTTPS; halaman HTTPS tidak boleh panggil http:// tempatan) ----
+if(!DEVICE_API){
+ $('ctlnote').textContent='Kawalan jauh belum dikonfigurasi (DEVICE_API_URL dalam config.js). Paparan sahaja.';
 }
-function setupCamera(){
- const src=String(cfg.CAMERA_STREAM_URL||'').trim();
- if(!src)return;
- if(!src.startsWith('https://')){$('camStatus').textContent='URL kamera perlu HTTPS untuk halaman GitHub Pages.';return}
- $('camera').src=src;$('camera').hidden=true;$('camNote').hidden=false;
- $('camera').onload=()=>{$('camera').hidden=false;$('camNote').hidden=true;$('camStatus').textContent='Siaran kamera aktif'};
- $('camera').onerror=()=>{$('camStatus').textContent='Tidak dapat memuatkan stream. Semak URL, format stream dan CORS.'};
- $('camToggle').onclick=()=>{camOn=!camOn;if(camOn){$('camera').src=src+(src.includes('?')?'&':'?')+'t='+Date.now();$('camera').hidden=false;$('camNote').hidden=true;$('camStatus').textContent='Menyambung…'}else{$('camera').src='';$('camera').hidden=true;$('camNote').hidden=false;$('camNote').textContent='Siaran dihentikan';$('camStatus').textContent='Kamera dihentikan'}};
+async function api(p){
+ if(!DEVICE_API)return{msg:'Kawalan jauh belum dikonfigurasi'};
+ try{const r=await fetch(DEVICE_API+p,{method:'POST'});return await r.json();}
+ catch(e){return{msg:'Tiada sambungan'};}
 }
-addCharts();loadThingSpeak();setInterval(loadThingSpeak,20000);setupCamera();
+async function feed(){
+ $('feedbtn').disabled=true;
+ const r=await api('/api/feed');toast(r.msg||'OK');
+ setTimeout(()=>{$('feedbtn').disabled=false;},3000);
+ refresh();
+}
+async function pump(m){const r=await api('/api/pump?mode='+m);toast(r.msg||'OK');refresh();}
+
+// ---- Kamera ESP32-CAM (Mula / Henti siaran) ----
+const BLANK='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+const camImg=$('camimg');
+let camWanted=false, camTimer=null;
+function camSet(on,txt){$('live').classList.toggle('on',on);$('camst').textContent=txt;}
+function camUI(){
+ const b=$('cambtn');
+ b.innerHTML=camWanted?'&#9632; Henti Siaran':'&#9654; Mula Siaran';
+ b.classList.toggle('stop',camWanted);
+ document.querySelector('.cam').classList.toggle('stopped',!camWanted);
+}
+function camStart(){
+ clearTimeout(camTimer);
+ if(!CAM_URL){$('camoff').textContent='URL kamera belum ditetapkan (CAMERA_STREAM_URL)';camSet(false,'Tiada URL');return;}
+ if(!CAM_URL.startsWith('https://')){$('camoff').textContent='URL kamera mesti HTTPS untuk GitHub Pages';camSet(false,'URL tidak sah');return;}
+ $('camoff').textContent='Siaran dihentikan';
+ camWanted=true;camUI();
+ camSet(false,'Menyambung...');
+ camImg.src=CAM_URL+(CAM_URL.includes('?')?'&':'?')+'t='+Date.now();
+}
+function camStop(){
+ camWanted=false;clearTimeout(camTimer);
+ camImg.src=BLANK;          // tutup sambungan -> ESP32-CAM berhenti & sejuk
+ camSet(false,'Dihentikan');camUI();
+}
+function camToggle(){camWanted?camStop():camStart();}
+camImg.onload=()=>{if(camWanted)camSet(true,'LIVE');};
+camImg.onerror=()=>{
+ if(!camWanted)return;
+ camSet(false,'Kamera terputus, cuba semula...');
+ camTimer=setTimeout(camStart,3000);
+};
+// auto-henti bila tab disembunyikan, sambung semula bila kembali
+let camResume=false;
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){camResume=camWanted;if(camWanted)camStop();}
+ else if(camResume){camResume=false;camStart();}
+});
+camUI();camSet(false,'Dihentikan');
+if(CAM_AUTOSTART)camStart();
 </script></body></html>
