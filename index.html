@@ -15,7 +15,6 @@ h1{color:var(--blue);margin:6px 0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
 .box{background:var(--box);padding:15px;border-radius:15px}
 .val{font-size:24px;font-weight:600;color:var(--blue);margin-top:5px}
-.stval{font-size:16px;font-weight:700;margin-top:6px;color:var(--sub)}
 button{width:100%;padding:14px;border:0;border-radius:15px;font-size:16px;font-weight:600;color:#fff;cursor:pointer}
 button:disabled{opacity:.5}
 .feed{background:var(--green);margin-bottom:16px}
@@ -70,17 +69,11 @@ iframe{width:100%;height:240px;border:0;border-radius:12px;background:var(--box)
 <button class="cambtn" id="cambtn" onclick="camToggle()">&#9654; Mula Siaran</button>
 </div>
 
-<div class="card"><h3>&#128268; Status Sambungan</h3>
-<div class="grid">
- <div class="box">MQTT Status<div class="stval" id="mqttst">Menyambung...</div></div>
- <div class="box">ThinkSpeak Status<div class="stval" id="tsst">Menunggu...</div></div>
-</div>
-</div>
-
 <div class="card"><h3>&#128200; Graf ThingSpeak</h3>
 <div id="charts" class="sub">Graf dipaparkan selepas Channel ID ditetapkan.</div></div>
 
-<div class="sub" id="sys">IP -- | Hidup 1 min</div>
+<div class="sub" id="dev"></div>
+<div class="sub" id="sys"></div>
 <div id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -100,50 +93,6 @@ const T_CMD=String(cfg.MQTT_CMD_TOPIC||'').trim();
 const T_STATE=String(cfg.MQTT_STATE_TOPIC||'').trim();
 const CAM_URL=String(cfg.CAMERA_STREAM_URL||'').trim();
 const CAM_AUTOSTART=cfg.CAMERA_AUTOSTART!==false;
-
-// ---- Format masa 12 jam AM/PM tanpa saat (cth: 13/12/2026 | 01:46 AM) ----
-function fmt12h(val){
- const d=val instanceof Date?val:new Date(val);
- if(isNaN(d.getTime()))return null;
- const dd=String(d.getDate()).padStart(2,'0');
- const mm=String(d.getMonth()+1).padStart(2,'0');
- const yyyy=d.getFullYear();
- const rawH=d.getHours();
- const ap=rawH>=12?'PM':'AM';
- let h=rawH%12;
- if(h===0)h=12;
- const hh=String(h).padStart(2,'0');
- const min=String(d.getMinutes()).padStart(2,'0');
- return `${dd}/${mm}/${yyyy} | ${hh}:${min} ${ap}`;
-}
-
-function setStatusBox(el,text,color){
- el.textContent=text;
- el.style.color=color||'var(--sub)';
-}
-
-// ---- IP & Uptime sistem ----
-const bootTime=Date.now();
-let deviceIp=String(cfg.DEVICE_IP||cfg.IP_ADDRESS||'').trim()||'--';
-let deviceUptimeSec=null;
-let lastUptimeSync=0;
-
-function formatUptimeMin(sec){
- const mins=Math.max(1,Math.floor(Math.max(0,sec)/60));
- return `${mins} min`;
-}
-
-function renderSysFooter(){
- let sec;
- if(typeof deviceUptimeSec==='number'&&!isNaN(deviceUptimeSec)){
-  sec=deviceUptimeSec+Math.floor((Date.now()-lastUptimeSync)/1000);
- }else{
-  sec=Math.floor((Date.now()-bootTime)/1000);
- }
- $('sys').textContent=`IP ${deviceIp} | Hidup ${formatUptimeMin(sec)}`;
-}
-renderSysFooter();
-setInterval(renderSysFooter,15000);
 
 // ---- Paparan status pam / feeder / mod ----
 let lastMq=0;                          // masa status MQTT terakhir diterima
@@ -168,18 +117,12 @@ function render(d){
  }
  const t=d.created_at?new Date(d.created_at):null;
  const stale=t&&(Date.now()-t.getTime())/1000>120;   // tiada upload > 2 minit
- const formatted=t?fmt12h(t):null;
- $('time').textContent=formatted?(formatted+(stale?' \u00b7 data lama, peranti luar talian?':'')):'Masa tidak tersedia';
+ $('time').textContent=t?t.toLocaleString('ms-MY')+(stale?' \u00b7 data lama, peranti luar talian?':''):'Masa tidak tersedia';
  $('time').classList.toggle('err',!!stale);
- setStatusBox($('tsst'),stale?'Data Lama':(formatted?'Bersambung':'Tiada Data'),stale?'var(--red)':'var(--green)');
+ $('sys').textContent='ThingSpeak Channel '+CHANNEL+'  |  Entry '+(d.entry_id??'--');
 }
 async function refresh(){
- if(!CHANNEL){
-  $('conn').textContent='Channel ID belum ditetapkan dalam config.js';
-  setStatusBox($('tsst'),'Belum Ditetapkan','var(--sub)');
-  return;
- }
- setStatusBox($('tsst'),'Menyambung...','var(--sub)');
+ if(!CHANNEL){$('conn').textContent='Channel ID belum ditetapkan dalam config.js';return;}
  const u=new URL('https://api.thingspeak.com/channels/'+encodeURIComponent(CHANNEL)+'/feeds/last.json');
  if(READ_KEY)u.searchParams.set('api_key',READ_KEY);
  try{
@@ -189,7 +132,6 @@ async function refresh(){
  }catch(e){
   $('conn').textContent='Tiada sambungan ke ThingSpeak...';
   $('time').classList.add('err');
-  setStatusBox($('tsst'),'Terputus','var(--red)');
  }
 }
 function addCharts(){
@@ -209,41 +151,33 @@ addCharts();
 // ---- Kawalan masa nyata melalui MQTT ----
 let mq=null;
 function ctl(msg){$('ctlnote').textContent=msg;}
+// ---- Maklumat peranti: IP, WiFi, masa hidup (runtime) ----
+let devInfo=null;
+function fmtUp(sec){
+ const d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60),x=sec%60;
+ return (d?d+'h ':'')+(d||h?h+'j ':'')+m+'m '+x+'s';
+}
+function renderDev(){
+ if(!devInfo){$('dev').textContent=lastMq===0?'Peranti: luar talian / menunggu data':'';return;}
+ const up=devInfo.up+Math.floor((Date.now()-devInfo.t)/1000);   // terus berjalan antara kemas kini
+ $('dev').textContent='IP '+devInfo.ip+'  |  WiFi '+devInfo.rssi+' dBm  |  Hidup '+fmtUp(up);
+}
+setInterval(renderDev,1000);
 function applyState(s){
- if(s.ip){deviceIp=String(s.ip).trim();renderSysFooter();}
- if(typeof s.uptime==='number'&&!isNaN(s.uptime)){deviceUptimeSec=s.uptime;lastUptimeSync=Date.now();renderSysFooter();}
- else if(typeof s.uptime_sec==='number'&&!isNaN(s.uptime_sec)){deviceUptimeSec=s.uptime_sec;lastUptimeSync=Date.now();renderSysFooter();}
- if(s.online===0){$('pumpst').textContent='--';$('pumpst').style.color='';lastMq=0;return;}
+ if(s.online===0){$('pumpst').textContent='--';$('pumpst').style.color='';lastMq=0;devInfo=null;renderDev();return;}
  lastMq=Date.now();
- if(typeof s.pump==='number')showPump(s.pump===1);
- if(typeof s.mode==='number')showMode(['auto','on','off'][s.mode]);
+ if(s.ip)devInfo={ip:s.ip,rssi:s.rssi,up:Number(s.up)||0,t:Date.now()};
+ renderDev();
+ showPump(s.pump===1);
+ showMode(['auto','on','off'][s.mode]);
 }
 function mqttInit(){
- if(!MQ_URL||!T_CMD||!T_STATE){
-  ctl('Kawalan belum dikonfigurasi (MQTT_URL, MQTT_CMD_TOPIC, MQTT_STATE_TOPIC dalam config.js). Paparan sahaja.');
-  setStatusBox($('mqttst'),'Belum Ditetapkan','var(--sub)');
-  return;
- }
- if(!window.mqtt){
-  ctl('Pustaka MQTT gagal dimuat. Semak sambungan internet.');
-  setStatusBox($('mqttst'),'Ralat Pustaka','var(--red)');
-  return;
- }
+ if(!MQ_URL||!T_CMD||!T_STATE){ctl('Kawalan belum dikonfigurasi (MQTT_URL, MQTT_CMD_TOPIC, MQTT_STATE_TOPIC dalam config.js). Paparan sahaja.');return;}
+ if(!window.mqtt){ctl('Pustaka MQTT gagal dimuat. Semak sambungan internet.');return;}
  ctl('Menyambung ke MQTT...');
- setStatusBox($('mqttst'),'Menyambung...','var(--sub)');
  mq=mqtt.connect(MQ_URL,{clientId:'qweb-'+Math.random().toString(16).slice(2,10),reconnectPeriod:3000,connectTimeout:8000});
- mq.on('connect',()=>{
-  mq.subscribe(T_STATE);
-  ctl('Sedia.');
-  setStatusBox($('mqttst'),'Bersambung','var(--green)');
- });
- mq.on('close',()=>{
-  ctl('MQTT terputus, cuba semula...');
-  setStatusBox($('mqttst'),'Terputus','var(--red)');
- });
- mq.on('error',()=>{
-  setStatusBox($('mqttst'),'Ralat','var(--red)');
- });
+ mq.on('connect',()=>{mq.subscribe(T_STATE);ctl('Kawalan masa nyata (MQTT) bersambung.');});
+ mq.on('close',()=>ctl('MQTT terputus, cuba semula...'));
  mq.on('message',(t,m)=>{try{applyState(JSON.parse(m.toString()));}catch(e){}});
 }
 function sendCmd(cmd,okMsg){
