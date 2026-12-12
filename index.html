@@ -3,8 +3,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QCare Aquaria</title>
 <style>
-:root{--bg:#f1f5f9;--card:#fff;--box:#f8fafc;--txt:#1e293b;--sub:#64748b;--blue:#0ea5e9;--green:#10b981;--red:#ef4444}
-@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--box:#0f172a;--txt:#e2e8f0;--sub:#94a3b8}}
+:root{--bg:#f1f5f9;--card:#fff;--box:#f8fafc;--txt:#1e293b;--sub:#64748b;--blue:#0ea5e9;--green:#10b981;--red:#ef4444;--amber:#d97706}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--box:#0f172a;--txt:#e2e8f0;--sub:#94a3b8;--amber:#fbbf24}}
 *{box-sizing:border-box}
 body{margin:0;padding:16px;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
 h1{color:var(--blue);margin:6px 0}
@@ -15,6 +15,11 @@ h1{color:var(--blue);margin:6px 0}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}
 .box{background:var(--box);padding:15px;border-radius:15px}
 .val{font-size:24px;font-weight:600;color:var(--blue);margin-top:5px}
+.st-val{font-size:16px;font-weight:700;margin-top:6px;color:var(--sub)}
+.st-val.ok{color:var(--green)}
+.st-val.warn{color:var(--amber)}
+.st-val.err{color:var(--red)}
+.st-meta{font-size:12px;color:var(--sub);margin-top:4px;word-break:break-word}
 button{width:100%;padding:14px;border:0;border-radius:15px;font-size:16px;font-weight:600;color:#fff;cursor:pointer}
 button:disabled{opacity:.5}
 .feed{background:var(--green);margin-bottom:16px}
@@ -34,6 +39,11 @@ button:disabled{opacity:.5}
 .cambtn.stop{background:var(--red)}
 iframe{width:100%;height:240px;border:0;border-radius:12px;background:var(--box);margin-bottom:10px}
 #conn{color:var(--red);font-size:13px;min-height:18px}
+.footer-card{background:var(--card);border-radius:20px;padding:16px 20px;margin:8px auto 16px;max-width:520px;box-shadow:0 4px 6px rgba(0,0,0,.08)}
+.footer-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.footer-box{background:var(--box);padding:12px;border-radius:14px}
+.footer-label{font-size:12px;color:var(--sub);font-weight:600}
+.footer-val{font-size:15px;font-weight:700;color:var(--txt);margin-top:4px;word-break:break-all}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 18px;border-radius:20px;opacity:0;transition:opacity .3s;font-size:14px;pointer-events:none}
 </style></head><body>
 <h1>QCare Aquaria</h1>
@@ -69,10 +79,39 @@ iframe{width:100%;height:240px;border:0;border-radius:12px;background:var(--box)
 <button class="cambtn" id="cambtn" onclick="camToggle()">&#9654; Mula Siaran</button>
 </div>
 
+<div class="card"><h3>&#128268; Status Sambungan</h3>
+<div class="grid">
+ <div class="box">
+  <div>MQTT Status</div>
+  <div class="st-val warn" id="mqtt_status">Menyambung...</div>
+  <div class="st-meta" id="mqtt_meta">--</div>
+ </div>
+ <div class="box">
+  <div>ThinkSpeak Status</div>
+  <div class="st-val warn" id="ts_status">Menunggu...</div>
+  <div class="st-meta" id="ts_meta">--</div>
+ </div>
+</div>
+</div>
+
 <div class="card"><h3>&#128200; Graf ThingSpeak</h3>
 <div id="charts" class="sub">Graf dipaparkan selepas Channel ID ditetapkan.</div></div>
 
 <div class="sub" id="sys"></div>
+
+<footer class="footer-card">
+ <div class="footer-grid">
+  <div class="footer-box">
+   <div class="footer-label">IP Address</div>
+   <div class="footer-val" id="ip_addr">--</div>
+  </div>
+  <div class="footer-box">
+   <div class="footer-label">System Uptime</div>
+   <div class="footer-val" id="sys_uptime">--</div>
+  </div>
+ </div>
+</footer>
+
 <div id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -87,11 +126,74 @@ const CHANNEL=String(cfg.THINGSPEAK_CHANNEL_ID||'').trim();
 const READ_KEY=String(cfg.THINGSPEAK_READ_API_KEY||'').trim();
 const PH_F=cfg.PH_FIELD||1, TURB_F=cfg.TURBIDITY_FIELD||2;
 const PUMP_F=cfg.PUMP_STATUS_FIELD||cfg.PUMP_FIELD||4;  // Pump Status: 0 auto-rehat | 1 auto-aktif | 2 manual ON | 3 manual OFF
+const IP_F=cfg.IP_FIELD?Number(cfg.IP_FIELD):null;
+const UPTIME_F=cfg.UPTIME_FIELD?Number(cfg.UPTIME_FIELD):null;
 const MQ_URL=String(cfg.MQTT_URL||'').trim();
 const T_CMD=String(cfg.MQTT_CMD_TOPIC||'').trim();
 const T_STATE=String(cfg.MQTT_STATE_TOPIC||'').trim();
 const CAM_URL=String(cfg.CAMERA_STREAM_URL||'').trim();
 const CAM_AUTOSTART=cfg.CAMERA_AUTOSTART!==false;
+
+// ---- Format masa 12 jam AM/PM tanpa saat ----
+function format12hNoSec(dateObj){
+ if(!(dateObj instanceof Date)||isNaN(dateObj.getTime()))return 'Masa tidak tersedia';
+ const datePart=dateObj.toLocaleDateString('en-US',{day:'2-digit',month:'short',year:'numeric'});
+ const timePart=dateObj.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true});
+ return datePart+' \u00b7 '+timePart;
+}
+
+// ---- Format tempoh uptime ----
+function formatDuration(totalSec){
+ if(totalSec==null||isNaN(totalSec)||totalSec<0)return '--';
+ const s=Math.floor(Number(totalSec));
+ const days=Math.floor(s/86400);
+ const hrs=Math.floor((s%86400)/3600);
+ const mins=Math.floor((s%3600)/60);
+ const parts=[];
+ if(days>0)parts.push(days+'h');
+ if(hrs>0||days>0)parts.push(hrs+'j');
+ parts.push(mins+'m');
+ return parts.join(' ');
+}
+
+// ---- Kemas kini status MQTT & ThinkSpeak ----
+function setMqttStatus(state,text,meta){
+ const el=$('mqtt_status');
+ el.textContent=text;
+ el.className='st-val '+(state||'warn');
+ if(meta!==undefined)$('mqtt_meta').textContent=meta||'--';
+}
+function setTsStatus(state,text,meta){
+ const el=$('ts_status');
+ el.textContent=text;
+ el.className='st-val '+(state||'warn');
+ if(meta!==undefined)$('ts_meta').textContent=meta||'--';
+}
+
+// ---- Kemas kini IP & Uptime ----
+let deviceIp=String(cfg.DEVICE_IP||cfg.IP_ADDRESS||'').trim()||'--';
+let deviceUptimeSec=null;
+let lastUptimeSyncMs=0;
+
+function updateIpDisplay(newIp){
+ if(newIp&&String(newIp).trim()!==''){
+  deviceIp=String(newIp).trim();
+ }
+ $('ip_addr').textContent=deviceIp||'--';
+}
+
+function updateUptimeDisplay(){
+ if(deviceUptimeSec==null||isNaN(deviceUptimeSec)){
+  $('sys_uptime').textContent='--';
+  return;
+ }
+ const elapsedSinceSync=lastUptimeSyncMs>0?Math.floor((Date.now()-lastUptimeSyncMs)/1000):0;
+ $('sys_uptime').textContent=formatDuration(Number(deviceUptimeSec)+Math.max(0,elapsedSinceSync));
+}
+
+updateIpDisplay(deviceIp);
+updateUptimeDisplay();
+setInterval(updateUptimeDisplay,1000);
 
 // ---- Paparan status pam / feeder / mod ----
 let lastMq=0;                          // masa status MQTT terakhir diterima
@@ -114,14 +216,31 @@ function render(d){
    showMode(v>=2?(v===2?'on':'off'):'auto');
   }
  }
+ if(IP_F&&d['field'+IP_F]){
+  updateIpDisplay(d['field'+IP_F]);
+ }
+ if(UPTIME_F&&d['field'+UPTIME_F]!=null&&!isNaN(Number(d['field'+UPTIME_F]))){
+  deviceUptimeSec=Number(d['field'+UPTIME_F]);
+  lastUptimeSyncMs=Date.now();
+  updateUptimeDisplay();
+ }
  const t=d.created_at?new Date(d.created_at):null;
  const stale=t&&(Date.now()-t.getTime())/1000>120;   // tiada upload > 2 minit
- $('time').textContent=t?t.toLocaleString('ms-MY')+(stale?' \u00b7 data lama, peranti luar talian?':''):'Masa tidak tersedia';
+ $('time').textContent=t?format12hNoSec(t)+(stale?' \u00b7 data lama, peranti luar talian?':''):'Masa tidak tersedia';
  $('time').classList.toggle('err',!!stale);
  $('sys').textContent='ThingSpeak Channel '+CHANNEL+'  |  Entry '+(d.entry_id??'--');
+ if(stale){
+  setTsStatus('warn','Data Lama','Kemaskini: '+(t?format12hNoSec(t):'--'));
+ }else{
+  setTsStatus('ok','Bersambung','Entry #'+(d.entry_id??'--')+' \u00b7 '+(t?format12hNoSec(t):''));
+ }
 }
 async function refresh(){
- if(!CHANNEL){$('conn').textContent='Channel ID belum ditetapkan dalam config.js';return;}
+ if(!CHANNEL){
+  $('conn').textContent='Channel ID belum ditetapkan dalam config.js';
+  setTsStatus('warn','Belum Ditetapkan','Tiada Channel ID');
+  return;
+ }
  const u=new URL('https://api.thingspeak.com/channels/'+encodeURIComponent(CHANNEL)+'/feeds/last.json');
  if(READ_KEY)u.searchParams.set('api_key',READ_KEY);
  try{
@@ -131,6 +250,7 @@ async function refresh(){
  }catch(e){
   $('conn').textContent='Tiada sambungan ke ThingSpeak...';
   $('time').classList.add('err');
+  setTsStatus('err','Terputus','Gagal mencapai ThingSpeak');
  }
 }
 function addCharts(){
@@ -151,18 +271,53 @@ addCharts();
 let mq=null;
 function ctl(msg){$('ctlnote').textContent=msg;}
 function applyState(s){
- if(s.online===0){$('pumpst').textContent='--';$('pumpst').style.color='';lastMq=0;return;}
+ if(s.ip)updateIpDisplay(s.ip);
+ if(s.ip_address)updateIpDisplay(s.ip_address);
+ if(s.uptime_sec!=null&&!isNaN(Number(s.uptime_sec))){
+  deviceUptimeSec=Number(s.uptime_sec);
+  lastUptimeSyncMs=Date.now();
+  updateUptimeDisplay();
+ }else if(s.uptime!=null&&!isNaN(Number(s.uptime))){
+  deviceUptimeSec=Number(s.uptime);
+  lastUptimeSyncMs=Date.now();
+  updateUptimeDisplay();
+ }
+ if(s.online===0){
+  $('pumpst').textContent='--';$('pumpst').style.color='';lastMq=0;
+  setMqttStatus('warn','Peranti Luar Talian','MQTT broker aktif');
+  return;
+ }
  lastMq=Date.now();
  showPump(s.pump===1);
  showMode(['auto','on','off'][s.mode]);
+ setMqttStatus('ok','Bersambung','Data diterima: '+format12hNoSec(new Date()));
 }
 function mqttInit(){
- if(!MQ_URL||!T_CMD||!T_STATE){ctl('Kawalan belum dikonfigurasi (MQTT_URL, MQTT_CMD_TOPIC, MQTT_STATE_TOPIC dalam config.js). Paparan sahaja.');return;}
- if(!window.mqtt){ctl('Pustaka MQTT gagal dimuat. Semak sambungan internet.');return;}
+ if(!MQ_URL||!T_CMD||!T_STATE){
+  ctl('Kawalan belum dikonfigurasi (MQTT_URL, MQTT_CMD_TOPIC, MQTT_STATE_TOPIC dalam config.js). Paparan sahaja.');
+  setMqttStatus('warn','Belum Ditetapkan','Konfigurasi tidak lengkap');
+  return;
+ }
+ if(!window.mqtt){
+  ctl('Pustaka MQTT gagal dimuat. Semak sambungan internet.');
+  setMqttStatus('err','Ralat Pustaka','MQTT.js gagal dimuat');
+  return;
+ }
  ctl('Menyambung ke MQTT...');
+ setMqttStatus('warn','Menyambung...',MQ_URL);
  mq=mqtt.connect(MQ_URL,{clientId:'qweb-'+Math.random().toString(16).slice(2,10),reconnectPeriod:3000,connectTimeout:8000});
- mq.on('connect',()=>{mq.subscribe(T_STATE);ctl('Kawalan masa nyata (MQTT) bersambung.');});
- mq.on('close',()=>ctl('MQTT terputus, cuba semula...'));
+ mq.on('connect',()=>{
+  mq.subscribe(T_STATE);
+  ctl('Sambungan MQTT aktif.');
+  setMqttStatus('ok','Bersambung',T_STATE);
+ });
+ mq.on('close',()=>{
+  ctl('MQTT terputus, cuba semula...');
+  setMqttStatus('warn','Terputus','Menyambung semula...');
+ });
+ mq.on('error',()=>{
+  setMqttStatus('err','Ralat Sambungan','Semak broker MQTT');
+ });
  mq.on('message',(t,m)=>{try{applyState(JSON.parse(m.toString()));}catch(e){}});
 }
 function sendCmd(cmd,okMsg){
