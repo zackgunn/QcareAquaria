@@ -50,7 +50,6 @@ iframe{width:100%;height:240px;border:0;border-radius:12px;background:var(--box)
 <div class="card"><h3>&#9881; Kawalan Manual</h3>
 <button class="feed" id="feedbtn" onclick="feed()">&#128031; Beri Makan Sekarang</button>
 <div class="status">Status Pam: <span id="pumpst">--</span></div>
-<div class="status">Status Feeder: <span id="feedst">--</span></div>
 <div class="row">
  <button id="m_auto" onclick="pump('auto')">Auto</button>
  <button id="m_on" onclick="pump('on')">Buka</button>
@@ -87,7 +86,6 @@ function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;setTimeou
 const CHANNEL=String(cfg.THINGSPEAK_CHANNEL_ID||'').trim();
 const READ_KEY=String(cfg.THINGSPEAK_READ_API_KEY||'').trim();
 const PH_F=cfg.PH_FIELD||1, TURB_F=cfg.TURBIDITY_FIELD||2;
-const FEED_F=cfg.FEEDER_FIELD||3;     // 1 = baru diberi makan
 const PUMP_F=cfg.PUMP_STATUS_FIELD||cfg.PUMP_FIELD||4;  // Pump Status: 0 auto-rehat | 1 auto-aktif | 2 manual ON | 3 manual OFF
 const MQ_URL=String(cfg.MQTT_URL||'').trim();
 const T_CMD=String(cfg.MQTT_CMD_TOPIC||'').trim();
@@ -96,13 +94,12 @@ const CAM_URL=String(cfg.CAMERA_STREAM_URL||'').trim();
 const CAM_AUTOSTART=cfg.CAMERA_AUTOSTART!==false;
 
 // ---- Paparan status pam / feeder / mod ----
-let lastMq=0, feedHold=0;                          // masa status MQTT terakhir diterima
+let lastMq=0;                          // masa status MQTT terakhir diterima
 function showPump(on){
  $('pumpst').textContent=on?'AKTIF':'REHAT';
  $('pumpst').style.color=on?'var(--green)':'var(--red)';
 }
 function showMode(m){['auto','on','off'].forEach(x=>$('m_'+x).classList.toggle('active',m===x));}
-function showFeed(txt,col){$('feedst').textContent=txt;$('feedst').style.color=col||'';}
 
 // ---- ThingSpeak (pH, kekeruhan, graf + sandaran status) ----
 function render(d){
@@ -110,8 +107,7 @@ function render(d){
  $('ph').textContent=ph==null?'--':Number(ph).toFixed(2);
  $('turb').textContent=tb==null?'--':Math.round(Number(tb))+'%';
  if(Date.now()-lastMq>20000){           // guna ThingSpeak hanya jika MQTT tiada
-  const f=d['field'+FEED_F], p=d['field'+PUMP_F];
-  if(f!=null){const fed=Number(f)===1;showFeed(fed?'BARU DIBERI MAKAN':'SEDIA',fed?'var(--green)':'');}
+  const p=d['field'+PUMP_F];
   if(p!=null){
    const v=Number(p);
    showPump(v===1||v===2);
@@ -155,12 +151,10 @@ addCharts();
 let mq=null;
 function ctl(msg){$('ctlnote').textContent=msg;}
 function applyState(s){
- if(s.online===0){showFeed('Peranti luar talian','var(--red)');$('pumpst').textContent='--';$('pumpst').style.color='';lastMq=0;return;}
+ if(s.online===0){$('pumpst').textContent='--';$('pumpst').style.color='';lastMq=0;return;}
  lastMq=Date.now();
  showPump(s.pump===1);
  showMode(['auto','on','off'][s.mode]);
- if(s.feed===1||Date.now()<feedHold)showFeed('SEDANG MEMBERI MAKAN','var(--green)');
- else showFeed('SEDIA');
 }
 function mqttInit(){
  if(!MQ_URL||!T_CMD||!T_STATE){ctl('Kawalan belum dikonfigurasi (MQTT_URL, MQTT_CMD_TOPIC, MQTT_STATE_TOPIC dalam config.js). Paparan sahaja.');return;}
@@ -177,8 +171,6 @@ function sendCmd(cmd,okMsg){
 }
 function feed(){
  if(!sendCmd('FEED','Arahan beri makan dihantar'))return;
- feedHold=Date.now()+3000;                       // paparan serta-merta, tanpa tunggu balasan peranti
- showFeed('SEDANG MEMBERI MAKAN','var(--green)');
  $('feedbtn').disabled=true;
  setTimeout(()=>{$('feedbtn').disabled=false;},3000);
 }
