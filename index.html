@@ -88,7 +88,6 @@ const PH_F=cfg.PH_FIELD||1, TURB_F=cfg.TURBIDITY_FIELD||2;
 const PHV_F=cfg.PH_VOLT_FIELD||0;     // pilihan: field voltan pH (0 = tiada)
 const PUMP_F=cfg.PUMP_FIELD||0;       // pilihan: field status pam 1/0 (0 = tiada)
 const MODE_F=cfg.MODE_FIELD||0;       // pilihan: field mod pam 0=auto 1=on 2=off (0 = tiada)
-const DEVICE_API=String(cfg.DEVICE_API_URL||'').replace(/\/+$/,''); // pilihan: endpoint HTTPS kawalan
 const CAM_URL=String(cfg.CAMERA_STREAM_URL||'').trim();
 const CAM_AUTOSTART=cfg.CAMERA_AUTOSTART!==false; // false = siaran tidak bermula sendiri
 
@@ -139,22 +138,35 @@ function addCharts(){
 refresh();setInterval(refresh,20000); // ThingSpeak: had kemas kini ~15 saat
 addCharts();
 
-// ---- Kawalan (perlu endpoint HTTPS; halaman HTTPS tidak boleh panggil http:// tempatan) ----
-if(!DEVICE_API){
- $('ctlnote').textContent='Kawalan jauh belum dikonfigurasi (DEVICE_API_URL dalam config.js). Paparan sahaja.';
-}
-async function api(p){
- if(!DEVICE_API)return{msg:'Kawalan jauh belum dikonfigurasi'};
- try{const r=await fetch(DEVICE_API+p,{method:'POST'});return await r.json();}
- catch(e){return{msg:'Tiada sambungan'};}
+// ---- Kawalan melalui ThingSpeak TalkBack ----
+// Halaman -> TalkBack queue -> ESP32 ambil arahan semasa upload seterusnya (~16-20 saat)
+const TB_ID=String(cfg.TALKBACK_ID||'').trim();
+const TB_KEY=String(cfg.TALKBACK_API_KEY||'').trim();
+$('ctlnote').textContent=(TB_ID&&TB_KEY)
+ ?'Arahan dihantar melalui ThingSpeak TalkBack; peranti melaksanakan dalam ~20 saat.'
+ :'Kawalan jauh belum dikonfigurasi (TALKBACK_ID dan TALKBACK_API_KEY dalam config.js). Paparan sahaja.';
+async function sendCmd(cmd,okMsg){
+ if(!TB_ID||!TB_KEY){toast('TalkBack belum dikonfigurasi');return false;}
+ try{
+  // no-cors: arahan tetap dihantar; jawapan tidak boleh dibaca oleh pelayar
+  await fetch('https://api.thingspeak.com/talkbacks/'+encodeURIComponent(TB_ID)+'/commands.json',{
+   method:'POST',mode:'no-cors',
+   headers:{'Content-Type':'application/x-www-form-urlencoded'},
+   body:new URLSearchParams({api_key:TB_KEY,command_string:cmd})
+  });
+  toast(okMsg);return true;
+ }catch(e){toast('Tiada sambungan');return false;}
 }
 async function feed(){
  $('feedbtn').disabled=true;
- const r=await api('/api/feed');toast(r.msg||'OK');
- setTimeout(()=>{$('feedbtn').disabled=false;},3000);
- refresh();
+ const ok=await sendCmd('FEED','Arahan beri makan dihantar');
+ setTimeout(()=>{$('feedbtn').disabled=false;},ok?30000:2000);
 }
-async function pump(m){const r=await api('/api/pump?mode='+m);toast(r.msg||'OK');refresh();}
+async function pump(m){
+ const map={auto:'PUMP_AUTO',on:'PUMP_ON',off:'PUMP_OFF'};
+ const ok=await sendCmd(map[m],'Arahan pam dihantar');
+ if(ok)['auto','on','off'].forEach(x=>$('m_'+x).classList.toggle('active',x===m));
+}
 
 // ---- Kamera ESP32-CAM (Mula / Henti siaran) ----
 const BLANK='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
