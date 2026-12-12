@@ -45,11 +45,12 @@ iframe{width:100%;height:240px;border:0;border-radius:12px;background:var(--box)
  <div class="box">Tahap pH<div class="val" id="ph">--</div></div>
  <div class="box">Kekeruhan<div class="val" id="turb">--</div></div>
 </div>
-<div class="sub" id="volt"></div></div>
+</div>
 
 <div class="card"><h3>&#9881; Kawalan Manual</h3>
 <button class="feed" id="feedbtn" onclick="feed()">&#128031; Beri Makan Sekarang</button>
 <div class="status">Status Pam: <span id="pumpst">--</span></div>
+<div class="status">Status Feeder: <span id="feedst">--</span></div>
 <div class="row">
  <button id="m_auto" onclick="pump('auto')">Auto</button>
  <button id="m_on" onclick="pump('on')">Buka</button>
@@ -75,6 +76,7 @@ iframe{width:100%;height:240px;border:0;border-radius:12px;background:var(--box)
 <div class="sub" id="sys"></div>
 <div id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="config.js"></script>
 <script>
 const cfg=window.QCARE_CONFIG||{};
@@ -85,30 +87,41 @@ function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;setTimeou
 const CHANNEL=String(cfg.THINGSPEAK_CHANNEL_ID||'').trim();
 const READ_KEY=String(cfg.THINGSPEAK_READ_API_KEY||'').trim();
 const PH_F=cfg.PH_FIELD||1, TURB_F=cfg.TURBIDITY_FIELD||2;
-const PHV_F=cfg.PH_VOLT_FIELD||0;     // pilihan: field voltan pH (0 = tiada)
-const PUMP_F=cfg.PUMP_FIELD||0;       // pilihan: field status pam 1/0 (0 = tiada)
-const MODE_F=cfg.MODE_FIELD||0;       // pilihan: field mod pam 0=auto 1=on 2=off (0 = tiada)
+const FEED_F=cfg.FEEDER_FIELD||3;     // 1 = baru diberi makan
+const PUMP_F=cfg.PUMP_STATUS_FIELD||cfg.PUMP_FIELD||4;  // Pump Status: 0 auto-rehat | 1 auto-aktif | 2 manual ON | 3 manual OFF
+const MQ_URL=String(cfg.MQTT_URL||'').trim();
+const T_CMD=String(cfg.MQTT_CMD_TOPIC||'').trim();
+const T_STATE=String(cfg.MQTT_STATE_TOPIC||'').trim();
 const CAM_URL=String(cfg.CAMERA_STREAM_URL||'').trim();
-const CAM_AUTOSTART=cfg.CAMERA_AUTOSTART!==false; // false = siaran tidak bermula sendiri
+const CAM_AUTOSTART=cfg.CAMERA_AUTOSTART!==false;
 
-// ---- ThingSpeak ----
+// ---- Paparan status pam / feeder / mod ----
+let lastMq=0, feedHold=0;                          // masa status MQTT terakhir diterima
+function showPump(on){
+ $('pumpst').textContent=on?'AKTIF':'REHAT';
+ $('pumpst').style.color=on?'var(--green)':'var(--red)';
+}
+function showMode(m){['auto','on','off'].forEach(x=>$('m_'+x).classList.toggle('active',m===x));}
+function showFeed(txt,col){$('feedst').textContent=txt;$('feedst').style.color=col||'';}
+
+// ---- ThingSpeak (pH, kekeruhan, graf + sandaran status) ----
 function render(d){
  const ph=d['field'+PH_F], tb=d['field'+TURB_F];
  $('ph').textContent=ph==null?'--':Number(ph).toFixed(2);
  $('turb').textContent=tb==null?'--':Math.round(Number(tb))+'%';
- if(PHV_F&&d['field'+PHV_F]!=null)$('volt').textContent='Voltage sensor pH: '+Number(d['field'+PHV_F]).toFixed(3)+' V';
- if(PUMP_F&&d['field'+PUMP_F]!=null){
-  const on=Number(d['field'+PUMP_F])===1;
-  $('pumpst').textContent=on?'AKTIF':'REHAT';
-  $('pumpst').style.color=on?'var(--green)':'var(--red)';
- }
- if(MODE_F&&d['field'+MODE_F]!=null){
-  const m=['auto','on','off'][Number(d['field'+MODE_F])];
-  ['auto','on','off'].forEach(x=>$('m_'+x).classList.toggle('active',m===x));
+ if(Date.now()-lastMq>20000){           // guna ThingSpeak hanya jika MQTT tiada
+  const f=d['field'+FEED_F], p=d['field'+PUMP_F];
+  if(f!=null){const fed=Number(f)===1;showFeed(fed?'BARU DIBERI MAKAN':'SEDIA',fed?'var(--green)':'');}
+  if(p!=null){
+   const v=Number(p);
+   showPump(v===1||v===2);
+   showMode(v>=2?(v===2?'on':'off'):'auto');
+  }
  }
  const t=d.created_at?new Date(d.created_at):null;
- $('time').textContent=t?t.toLocaleString('ms-MY'):'Masa tidak tersedia';
- $('time').classList.remove('err');
+ const stale=t&&(Date.now()-t.getTime())/1000>120;   // tiada upload > 2 minit
+ $('time').textContent=t?t.toLocaleString('ms-MY')+(stale?' \u00b7 data lama, peranti luar talian?':''):'Masa tidak tersedia';
+ $('time').classList.toggle('err',!!stale);
  $('sys').textContent='ThingSpeak Channel '+CHANNEL+'  |  Entry '+(d.entry_id??'--');
 }
 async function refresh(){
@@ -135,38 +148,45 @@ function addCharts(){
   host.appendChild(fr);
  });
 }
-refresh();setInterval(refresh,20000); // ThingSpeak: had kemas kini ~15 saat
+refresh();setInterval(refresh,15000);
 addCharts();
 
-// ---- Kawalan melalui ThingSpeak TalkBack ----
-// Halaman -> TalkBack queue -> ESP32 ambil arahan semasa upload seterusnya (~16-20 saat)
-const TB_ID=String(cfg.TALKBACK_ID||'').trim();
-const TB_KEY=String(cfg.TALKBACK_API_KEY||'').trim();
-$('ctlnote').textContent=(TB_ID&&TB_KEY)
- ?'Arahan dihantar melalui ThingSpeak TalkBack; peranti melaksanakan dalam ~20 saat.'
- :'Kawalan jauh belum dikonfigurasi (TALKBACK_ID dan TALKBACK_API_KEY dalam config.js). Paparan sahaja.';
-async function sendCmd(cmd,okMsg){
- if(!TB_ID||!TB_KEY){toast('TalkBack belum dikonfigurasi');return false;}
- try{
-  // no-cors: arahan tetap dihantar; jawapan tidak boleh dibaca oleh pelayar
-  await fetch('https://api.thingspeak.com/talkbacks/'+encodeURIComponent(TB_ID)+'/commands.json',{
-   method:'POST',mode:'no-cors',
-   headers:{'Content-Type':'application/x-www-form-urlencoded'},
-   body:new URLSearchParams({api_key:TB_KEY,command_string:cmd})
-  });
-  toast(okMsg);return true;
- }catch(e){toast('Tiada sambungan');return false;}
+// ---- Kawalan masa nyata melalui MQTT ----
+let mq=null;
+function ctl(msg){$('ctlnote').textContent=msg;}
+function applyState(s){
+ if(s.online===0){showFeed('Peranti luar talian','var(--red)');$('pumpst').textContent='--';$('pumpst').style.color='';lastMq=0;return;}
+ lastMq=Date.now();
+ showPump(s.pump===1);
+ showMode(['auto','on','off'][s.mode]);
+ if(s.feed===1||Date.now()<feedHold)showFeed('SEDANG MEMBERI MAKAN','var(--green)');
+ else showFeed('SEDIA');
 }
-async function feed(){
+function mqttInit(){
+ if(!MQ_URL||!T_CMD||!T_STATE){ctl('Kawalan belum dikonfigurasi (MQTT_URL, MQTT_CMD_TOPIC, MQTT_STATE_TOPIC dalam config.js). Paparan sahaja.');return;}
+ if(!window.mqtt){ctl('Pustaka MQTT gagal dimuat. Semak sambungan internet.');return;}
+ ctl('Menyambung ke MQTT...');
+ mq=mqtt.connect(MQ_URL,{clientId:'qweb-'+Math.random().toString(16).slice(2,10),reconnectPeriod:3000,connectTimeout:8000});
+ mq.on('connect',()=>{mq.subscribe(T_STATE);ctl('Kawalan masa nyata (MQTT) bersambung.');});
+ mq.on('close',()=>ctl('MQTT terputus, cuba semula...'));
+ mq.on('message',(t,m)=>{try{applyState(JSON.parse(m.toString()));}catch(e){}});
+}
+function sendCmd(cmd,okMsg){
+ if(!mq||!mq.connected){toast('Tiada sambungan MQTT');return false;}
+ mq.publish(T_CMD,cmd);toast(okMsg);return true;
+}
+function feed(){
+ if(!sendCmd('FEED','Arahan beri makan dihantar'))return;
+ feedHold=Date.now()+3000;                       // paparan serta-merta, tanpa tunggu balasan peranti
+ showFeed('SEDANG MEMBERI MAKAN','var(--green)');
  $('feedbtn').disabled=true;
- const ok=await sendCmd('FEED','Arahan beri makan dihantar');
- setTimeout(()=>{$('feedbtn').disabled=false;},ok?30000:2000);
+ setTimeout(()=>{$('feedbtn').disabled=false;},3000);
 }
-async function pump(m){
+function pump(m){
  const map={auto:'PUMP_AUTO',on:'PUMP_ON',off:'PUMP_OFF'};
- const ok=await sendCmd(map[m],'Arahan pam dihantar');
- if(ok)['auto','on','off'].forEach(x=>$('m_'+x).classList.toggle('active',x===m));
+ if(sendCmd(map[m],'Arahan pam dihantar'))showMode(m);
 }
+mqttInit();
 
 // ---- Kamera ESP32-CAM (Mula / Henti siaran) ----
 const BLANK='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
