@@ -11,5 +11,5 @@ window.QCARE_CONFIG = {
   // URL stream kamera HTTPS yang boleh dicapai dari internet.
   // ESP32-CAM anda sebelum ini menggunakan http://192.168.100.122:81/stream,
   // tetapi alamat IP lokal/HTTP itu tidak akan berfungsi dari GitHub Pages HTTPS.
-  CAMERA_STREAM_URL: "http://192.168.100.122:81/stream"
+  CAMERA_STREAM_URL: "https://cam-relay-2lln.onrender.com/stream"
 };
