@@ -12,13 +12,13 @@
 
 [English](#features) · [Bahasa Melayu](#ringkasan-bahasa-melayu)
 
-[Circuit Diagram](hardware/Circuit%20Diagram.pdf) · [Final Design](hardware/Illustration%20Final%20Design.jpeg) · [Project Briefing](docs/Project%20Briefing.txt) · [Changelog](CHANGELOG.md)
+[Circuit Diagram](Documentation/Circuit%20Diagram.pdf) · [Final Design](hardware/Illustration%20Final%20Design.jpeg) · [Project Briefing](docs/Project%20Briefing.txt) · [Changelog](CHANGELOG.md)
 
 </div>
 
 That aquarium setup still has a tank, water, and daily upkeep—and it can do more than rely on manual reminders. **Qcare** turns a standard aquarium into a connected IoT system: scheduled and manual feeding, real-time pH and turbidity monitoring, automatic/manual pump control, live ESP32-CAM video with flash toggle, ThingSpeak logging, and a protected web dashboard.
 
-Built on **ESP32-S3** (`SourceCodev1.5.ino`) and **ESP32-CAM** (`esp32cam_pushV1.5.ino`), with multi-network Wi-Fi fallback (home Wi-Fi, hotspot, and WPA2-Enterprise) and MQTT command routing.
+Built on **ESP32-S3** (`SourceCodev6.5.ino`) and **ESP32-CAM** (`esp32cam_pushV1.5.ino`), with multi-network Wi-Fi fallback (home Wi-Fi, hotspot, and WPA2-Enterprise) and MQTT command routing.
 
 ## Features
 
