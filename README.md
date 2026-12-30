@@ -9,6 +9,11 @@
 [![Platform](https://img.shields.io/badge/MCU-ESP32--S3%20%2B%20ESP32--CAM-brightgreen?style=flat-square)](#hardware--pinout)
 [![Telemetry](https://img.shields.io/badge/cloud-ThingSpeak%20%2B%20MQTT-orange?style=flat-square)](#architecture)
 [![Auth](https://img.shields.io/badge/web%20auth-enabled-informational?style=flat-square)](#security)
+## Project Design
+
+<div align="center">
+  <img src="Documentation/Illustration%20Final%20Design%20.JPEG" alt="Qcare Final Design" width="750" />
+</div>
 
 [English](#features) · [Bahasa Melayu](#ringkasan-bahasa-melayu)
 
