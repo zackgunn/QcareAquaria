@@ -11,6 +11,8 @@
 @media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--box:#0f172a;--txt:#e2e8f0;--sub:#94a3b8}}
 *{box-sizing:border-box}
 body{margin:0;padding:16px;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;text-align:center}
+body.locked{overflow:hidden}
+body.locked .app{filter:blur(8px);pointer-events:none;user-select:none}
 h1{color:var(--blue);margin:6px 0}
 .badge{display:inline-block;background:#e0f2fe;color:#0369a1;padding:8px 15px;border-radius:20px;font-size:14px;font-weight:600;margin-bottom:16px}
 .badge.err{background:#fee2e2;color:#b91c1c}
@@ -47,8 +49,47 @@ iframe{width:100%;height:240px;border:0;border-radius:12px;background:var(--box)
 .dot{width:10px;height:10px;border-radius:50%;background:#94a3b8;flex:none}
 .dot.ok{background:var(--green)}.dot.warn{background:#f59e0b}.dot.bad{background:var(--red)}
 #conn{color:var(--red);font-size:13px;min-height:18px}
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 18px;border-radius:20px;opacity:0;transition:opacity .3s;font-size:14px;pointer-events:none}
-</style></head><body>
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 18px;border-radius:20px;opacity:0;transition:opacity .3s;font-size:14px;pointer-events:none;z-index:200}
+
+/* Auth Gate */
+.auth-gate{position:fixed;inset:0;z-index:100;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.72);backdrop-filter:blur(6px)}
+body.locked .auth-gate{display:flex}
+.auth-card{width:100%;max-width:380px;background:var(--card);border-radius:22px;padding:24px;box-shadow:0 20px 40px rgba(0,0,0,.25);text-align:left}
+.auth-card h2{margin:0 0 6px;color:var(--blue);text-align:center}
+.auth-card p{margin:0 0 18px;color:var(--sub);font-size:13px;text-align:center}
+.field{margin-bottom:14px}
+.field label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
+.field input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid #cbd5e1;background:var(--box);color:var(--txt);font-size:15px}
+.field input:focus{outline:2px solid var(--blue);border-color:var(--blue)}
+.auth-opt{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub);margin-bottom:16px}
+.auth-btn{background:var(--blue)}
+.auth-err{color:var(--red);font-size:13px;min-height:18px;margin-top:10px;text-align:center;font-weight:600}
+.logout-wrap{max-width:520px;margin:12px auto 24px}
+.logout-btn{background:#475569;padding:11px;font-size:14px}
+</style></head><body class="locked">
+
+<div class="auth-gate" id="authGate" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+ <form class="auth-card" id="authForm" autocomplete="on">
+  <h2 id="authTitle">Log Masuk QCare</h2>
+  <p>Masukkan nama pengguna &amp; kata laluan untuk akses kawalan.</p>
+  <div class="field">
+   <label for="authUser">Username</label>
+   <input id="authUser" name="username" type="text" required autocomplete="username" placeholder="Contoh: Group5">
+  </div>
+  <div class="field">
+   <label for="authPass">Password</label>
+   <input id="authPass" name="password" type="password" required autocomplete="current-password" placeholder="Masukkan kata laluan">
+  </div>
+  <label class="auth-opt">
+   <input type="checkbox" id="authRemember">
+   Ingat sesi pada pelayar ini
+  </label>
+  <button type="submit" class="auth-btn">Log Masuk</button>
+  <div class="auth-err" id="authErr"></div>
+ </form>
+</div>
+
+<div class="app">
 <h1>QCare Aquaria</h1>
 <div class="badge" id="time">Menunggu data ThingSpeak...</div>
 <div id="conn"></div>
@@ -93,6 +134,10 @@ iframe{width:100%;height:240px;border:0;border-radius:12px;background:var(--box)
 <div id="charts" class="sub">Graf dipaparkan selepas Channel ID ditetapkan.</div></div>
 
 <div class="sub" id="dev"></div>
+<div class="logout-wrap" id="logoutWrap" style="display:none">
+ <button type="button" class="logout-btn" onclick="logout()">Log Keluar</button>
+</div>
+</div>
 <div id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
@@ -102,28 +147,100 @@ const cfg=window.QCARE_CONFIG||{};
 const $=id=>document.getElementById(id);
 function toast(m){const t=$('toast');t.textContent=m;t.style.opacity=1;setTimeout(()=>t.style.opacity=0,2500);}
 
+// ---- Authentication (sepadan dengan AUTH_ENABLED / WEB_USER / WEB_PASS) ----
+const AUTH_ENABLED = cfg.AUTH_ENABLED !== undefined ? Boolean(cfg.AUTH_ENABLED) : true;
+const WEB_USER = String(cfg.WEB_USER || 'Group5');
+const WEB_PASS = String(cfg.WEB_PASS || 'qcare12345');
+const AUTH_KEY = 'qcare_auth_token_v1';
+
+async function authDigest(user, pass){
+ const raw = `${user}:${pass}:qcare-aquaria`;
+ if(window.crypto && window.crypto.subtle){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+ }
+ return btoa(unescape(encodeURIComponent(raw)));
+}
+function getSavedToken(){
+ return sessionStorage.getItem(AUTH_KEY) || localStorage.getItem(AUTH_KEY) || '';
+}
+function clearSavedToken(){
+ sessionStorage.removeItem(AUTH_KEY);
+ localStorage.removeItem(AUTH_KEY);
+}
+let appStarted = false;
+function unlockApp(){
+ document.body.classList.remove('locked');
+ if(AUTH_ENABLED) $('logoutWrap').style.display='block';
+ if(!appStarted){
+  appStarted = true;
+  refresh();
+  setInterval(refresh, 15000);
+  addCharts();
+  mqttInit();
+  camUI();
+  camSet(false, 'Dihentikan');
+  if(CAM_AUTOSTART) camStart();
+ }
+}
+function lockApp(msg=''){
+ document.body.classList.add('locked');
+ $('authErr').textContent = msg;
+ camStop();
+ if(mq){try{mq.end(true);}catch(e){} mq=null; mqConn=false;}
+ setTimeout(()=>$('authUser').focus(), 50);
+}
+async function checkAuth(){
+ if(!AUTH_ENABLED){unlockApp();return;}
+ const expected = await authDigest(WEB_USER, WEB_PASS);
+ if(getSavedToken() === expected){unlockApp();}
+ else{lockApp('');}
+}
+function logout(){
+ clearSavedToken();
+ toast('Anda telah log keluar');
+ lockApp('');
+}
+$('authForm').addEventListener('submit', async e=>{
+ e.preventDefault();
+ const u = $('authUser').value.trim();
+ const p = $('authPass').value;
+ if(u === WEB_USER && p === WEB_PASS){
+  const tok = await authDigest(u, p);
+  clearSavedToken();
+  if($('authRemember').checked) localStorage.setItem(AUTH_KEY, tok);
+  else sessionStorage.setItem(AUTH_KEY, tok);
+  $('authPass').value = '';
+  $('authErr').textContent = '';
+  toast('Log masuk berjaya');
+  unlockApp();
+ }else{
+  $('authErr').textContent = 'Username atau password tidak sah.';
+ }
+});
+
 // ---- Tetapan (dari config.js) ----
 const CHANNEL=String(cfg.THINGSPEAK_CHANNEL_ID||'').trim();
 const READ_KEY=String(cfg.THINGSPEAK_READ_API_KEY||'').trim();
 const PH_F=cfg.PH_FIELD||1, TURB_F=cfg.TURBIDITY_FIELD||2;
-const PUMP_F=cfg.PUMP_STATUS_FIELD||cfg.PUMP_FIELD||4;  // Pump Status: 0 auto-rehat | 1 auto-aktif | 2 manual ON | 3 manual OFF
+const PUMP_F=cfg.PUMP_STATUS_FIELD||cfg.PUMP_FIELD||4;
 const MQ_URL=String(cfg.MQTT_URL||'').trim();
 const T_CMD=String(cfg.MQTT_CMD_TOPIC||'').trim();
 const T_STATE=String(cfg.MQTT_STATE_TOPIC||'').trim();
-const T_CAM=String(cfg.MQTT_CAM_TOPIC||T_CMD.replace(/\/cmd$/,'/cam')).trim();   // topik flash ESP32-CAM
-const T_CAMSTATE=T_CAM+'state';                   // ESP32-CAM lapor status flash di sini
+const T_CAM=String(cfg.MQTT_CAM_TOPIC||T_CMD.replace(/\/cmd$/,'/cam')).trim();
+const T_CAMSTATE=T_CAM+'state';
 const CAM_URL=String(cfg.CAMERA_STREAM_URL||'').trim();
 const CAM_AUTOSTART=cfg.CAMERA_AUTOSTART!==false;
 
 // ---- Paparan status pam / feeder / mod ----
-let lastMq=0;                          // masa status MQTT terakhir diterima
+let lastMq=0;
 function showPump(on){
  $('pumpst').textContent=on?'AKTIF':'REHAT';
  $('pumpst').style.color=on?'var(--green)':'var(--red)';
 }
 function showMode(m){['auto','on','off'].forEach(x=>$('m_'+x).classList.toggle('active',m===x));}
 
-// ---- Format masa: 13 Disember 2026 | 3:08 AM ----
+// ---- Format masa ----
 const BULAN=['Januari','Februari','Mac','April','Mei','Jun','Julai','Ogos','September','Oktober','November','Disember'];
 function fmtTime(t){
  const h=t.getHours(),h12=h%12||12;
@@ -131,12 +248,12 @@ function fmtTime(t){
 }
 function setRow(id,cls,txt){$(id+'dot').className='dot '+cls;$(id+'txt').textContent=txt;}
 
-// ---- ThingSpeak (pH, kekeruhan, graf + sandaran status) ----
+// ---- ThingSpeak ----
 function render(d){
  const ph=d['field'+PH_F], tb=d['field'+TURB_F];
  $('ph').textContent=ph==null?'--':Number(ph).toFixed(2);
  $('turb').textContent=tb==null?'--':Math.round(Number(tb))+'%';
- if(Date.now()-lastMq>20000){           // guna ThingSpeak hanya jika MQTT tiada
+ if(Date.now()-lastMq>20000){
   const p=d['field'+PUMP_F];
   if(p!=null){
    const v=Number(p);
@@ -145,12 +262,13 @@ function render(d){
   }
  }
  const t=d.created_at?new Date(d.created_at):null;
- const stale=t&&(Date.now()-t.getTime())/1000>120;   // tiada upload > 2 minit
+ const stale=t&&(Date.now()-t.getTime())/1000>120;
  $('time').textContent=t?fmtTime(t)+(stale?' \u00b7 data lama, peranti luar talian?':''):'Masa tidak tersedia';
  $('time').classList.toggle('err',!!stale);
  setRow('ts',stale?'warn':'ok',t?(stale?'Bersambung \u00b7 data lama, kemas kini terakhir '+fmtTime(t):'Bersambung \u00b7 kemas kini '+fmtTime(t)):'Bersambung \u00b7 tiada data');
 }
 async function refresh(){
+ if(document.body.classList.contains('locked'))return;
  if(!CHANNEL){$('conn').textContent='Channel ID belum ditetapkan dalam config.js';setRow('ts','bad','Channel ID belum ditetapkan');return;}
  const u=new URL('https://api.thingspeak.com/channels/'+encodeURIComponent(CHANNEL)+'/feeds/last.json');
  if(READ_KEY)u.searchParams.set('api_key',READ_KEY);
@@ -175,8 +293,6 @@ function addCharts(){
   host.appendChild(fr);
  });
 }
-refresh();setInterval(refresh,15000);
-addCharts();
 
 // ---- Kawalan masa nyata melalui MQTT ----
 let mq=null, mqConn=false, mqEver=false, devState='unknown';
@@ -188,7 +304,6 @@ function mqStatus(){
  else if(devState==='offline')setRow('mq','warn','Bersambung ke broker \u00b7 peranti luar talian');
  else setRow('mq','warn','Bersambung ke broker \u00b7 menunggu data peranti');
 }
-// ---- Maklumat peranti: IP, WiFi, masa hidup (runtime) ----
 let devInfo=null;
 function fmtUp(sec){
  const d=Math.floor(sec/86400),h=Math.floor(sec%86400/3600),m=Math.floor(sec%3600/60),x=sec%60;
@@ -196,11 +311,12 @@ function fmtUp(sec){
 }
 function renderDev(){
  if(!devInfo){$('dev').textContent=lastMq===0?'Peranti: luar talian / menunggu data':'';return;}
- const up=devInfo.up+Math.floor((Date.now()-devInfo.t)/1000);   // terus berjalan antara kemas kini
+ const up=devInfo.up+Math.floor((Date.now()-devInfo.t)/1000);
  $('dev').textContent='IP '+devInfo.ip+'  |  WiFi '+devInfo.rssi+' dBm  |  Hidup '+fmtUp(up);
 }
 setInterval(()=>{
- if(devState==='online'&&Date.now()-lastMq>35000){devState='offline';devInfo=null;}   // ESP32 senyap > 35 s
+ if(document.body.classList.contains('locked'))return;
+ if(devState==='online'&&Date.now()-lastMq>35000){devState='offline';devInfo=null;}
  renderDev();mqStatus();
 },1000);
 function showMv(s){
@@ -218,6 +334,7 @@ function applyState(s){
 function mqttInit(){
  mqStatus();
  if(!MQ_URL||!T_CMD||!T_STATE||!window.mqtt)return;
+ if(mq){try{mq.end(true);}catch(e){}}
  mq=mqtt.connect(MQ_URL,{clientId:'qweb-'+Math.random().toString(16).slice(2,10),reconnectPeriod:3000,connectTimeout:8000});
  mq.on('connect',()=>{mqConn=true;mqEver=true;mq.subscribe(T_STATE);mq.subscribe(T_CAMSTATE);mqStatus();});
  mq.on('close',()=>{mqConn=false;mqStatus();});
@@ -227,6 +344,7 @@ function mqttInit(){
  });
 }
 function sendCmd(cmd,okMsg){
+ if(document.body.classList.contains('locked')){toast('Sila log masuk dahulu');return false;}
  if(!mq||!mq.connected){toast('Tiada sambungan MQTT');return false;}
  mq.publish(T_CMD,cmd);toast(okMsg);return true;
 }
@@ -239,9 +357,8 @@ function pump(m){
  const map={auto:'PUMP_AUTO',on:'PUMP_ON',off:'PUMP_OFF'};
  if(sendCmd(map[m],'Arahan pam dihantar'))showMode(m);
 }
-mqttInit();
 
-// ---- Kamera ESP32-CAM (Mula / Henti siaran) ----
+// ---- Kamera ESP32-CAM ----
 const BLANK='data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
 const camImg=$('camimg');
 let camWanted=false, camTimer=null;
@@ -254,6 +371,7 @@ function camUI(){
 }
 function camStart(){
  clearTimeout(camTimer);
+ if(document.body.classList.contains('locked'))return;
  if(!CAM_URL){$('camoff').textContent='URL kamera belum ditetapkan (CAMERA_STREAM_URL)';camSet(false,'Tiada URL');return;}
  if(!CAM_URL.startsWith('https://')){$('camoff').textContent='URL kamera mesti HTTPS untuk GitHub Pages';camSet(false,'URL tidak sah');return;}
  $('camoff').textContent='Siaran dihentikan';
@@ -263,11 +381,10 @@ function camStart(){
 }
 function camStop(){
  camWanted=false;clearTimeout(camTimer);
- camImg.src=BLANK;          // tutup sambungan -> ESP32-CAM berhenti & sejuk
+ camImg.src=BLANK;
  camSet(false,'Dihentikan');camUI();
 }
 function camToggle(){camWanted?camStop():camStart();}
-// ---- Flash (lampu) ESP32-CAM melalui MQTT ----
 let flashOn=false;
 function flashUI(){
  const b=$('flashbtn');
@@ -286,12 +403,12 @@ camImg.onerror=()=>{
  camSet(false,'Kamera terputus, cuba semula...');
  camTimer=setTimeout(camStart,3000);
 };
-// auto-henti bila tab disembunyikan, sambung semula bila kembali
 let camResume=false;
 document.addEventListener('visibilitychange',()=>{
+ if(document.body.classList.contains('locked'))return;
  if(document.hidden){camResume=camWanted;if(camWanted)camStop();}
  else if(camResume){camResume=false;camStart();}
 });
-camUI();camSet(false,'Dihentikan');
-if(CAM_AUTOSTART)camStart();
+
+checkAuth();
 </script></body></html>
